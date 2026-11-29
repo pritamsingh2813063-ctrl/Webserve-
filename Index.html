@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebServe Dashboard</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#f4f6fa;color:#202b3c}
+header{background:#17243a;color:white;padding:20px;font-size:23px;font-weight:bold}
+header span{color:#35d0a0}
+nav{display:flex;gap:10px;padding:15px;background:white;overflow-x:auto}
+nav button{border:0;background:#edf1f7;padding:11px 15px;border-radius:8px;white-space:nowrap;font-weight:bold}
+nav button.active{background:#17243a;color:white}
+main{padding:20px;max-width:1000px;margin:auto}
+h2{margin-bottom:18px}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{background:white;padding:20px;border-radius:12px;box-shadow:0 2px 8px #0000000a}
+.card p{color:#68758a;font-size:14px;margin-bottom:10px}
+.card strong{font-size:25px}
+section{display:none}
+section.active{display:block}
+table{width:100%;background:white;border-collapse:collapse;border-radius:10px;overflow:hidden}
+td,th{text-align:left;padding:14px;border-bottom:1px solid #eee}
+th{background:#eaf0f7}
+.status{color:#15966c;font-weight:bold}
+.note{margin-top:20px;background:#e5f8f1;padding:15px;border-radius:10px;color:#176b50}
+@media(max-width:500px){main{padding:14px}.card{padding:15px}.card strong{font-size:21px}}
+</style>
+</head>
+<body>
+<header>Web<span>Serve</span></header>
+
+<nav>
+<button class="active" onclick="showPage('home',this)">Dashboard</button>
+<button onclick="showPage('tables',this)">Tables</button>
+<button onclick="showPage('orders',this)">Orders</button>
+<button onclick="showPage('menu',this)">Menu</button>
+<button onclick="showPage('staff',this)">Staff</button>
+</nav>
+
+<main>
+<section id="home" class="active">
+<h2>Restaurant Overview</h2>
+<div class="cards">
+<div class="card"><p>Today's Sales</p><strong>₹4,850</strong></div>
+<div class="card"><p>Total Orders</p><strong>32</strong></div>
+<div class="card"><p>Active Tables</p><strong>6</strong></div>
+<div class="card"><p>Pending Orders</p><strong>4</strong></div>
+</div>
+<div class="note">Welcome to WebServe! Your restaurant dashboard demo is ready.</div>
+</section>
+
+<section id="tables">
+<h2>Table Management</h2>
+<table>
+<tr><th>Table</th><th>Status</th></tr>
+<tr><td>Table 1</td><td class="status">Available</td></tr>
+<tr><td>Table 2</td><td class="status">Occupied</td></tr>
+<tr><td>Table 3</td><td class="status">Available</td></tr>
+<tr><td>Table 4</td><td class="status">Occupied</td></tr>
+</table>
+</section>
+
+<section id="orders">
+<h2>Recent Orders</h2>
+<table>
+<tr><th>Order</th><th>Amount</th><th>Status</th></tr>
+<tr><td>#101</td><td>₹350</td><td>Preparing</td></tr>
+<tr><td>#102</td><td>₹220</td><td>Ready</td></tr>
+<tr><td>#103</td><td>₹480</td><td>Pending</td></tr>
+</table>
+</section>
+
+<section id="menu">
+<h2>Menu Management</h2>
+<table>
+<tr><th>Item</th><th>Price</th></tr>
+<tr><td>Veg Burger</td><td>₹99</td></tr>
+<tr><td>French Fries</td><td>₹79</td></tr>
+<tr><td>Cold Coffee</td><td>₹89</td></tr>
+</table>
+</section>
+
+<section id="staff">
+<h2>Staff Management</h2>
+<table>
+<tr><th>Name</th><th>Role</th></tr>
+<tr><td>Rahul</td><td>Waiter</td></tr>
+<tr><td>Aman</td><td>Kitchen</td></tr>
+<tr><td>Restaurant Owner</td><td>Owner</td></tr>
+</table>
+</section>
+</main>
+
+<script>
+function showPage(id,button){
+document.querySelectorAll('main section').forEach(s=>s.classList.remove('active'));
+document.getElementById(id).classList.add('active');
+document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+button.classList.add('active');
+}
+</script>
+</body>
+</html>
