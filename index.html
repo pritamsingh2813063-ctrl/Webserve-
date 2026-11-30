@@ -31,7 +31,17 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
  <button id="loginBtn">Login</button>
 </form>
+<div id="adminPanel" hidden>
+ <div class="acts" style="margin-bottom:12px"><button class="light" id="adminToggle">Super Admin</button></div>
+ <section id="admin" hidden>
+  <form class="card" id="newRestForm"><h3>Add restaurant (7-day trial)</h3>
+   <p class="muted">First create the owner's user in Supabase → Authentication → Users.</p>
+   <div class="form"><input id="restName" placeholder="Restaurant name" maxlength="80" required><input id="ownerEmail" type="email" placeholder="Owner email" autocomplete="off" required><button>Add restaurant</button></div></form>
+  <p class="muted" id="adminSummary"></p><div class="card" id="adminList"></div>
+ </section>
+</div>
 <div id="app" hidden>
+ <p class="card" id="subInfo"></p>
  <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button></nav>
  <section id="tables">
   <form class="card form manage" id="tableForm"><input id="tableName" placeholder="Table name, e.g. Table 1" maxlength="40" required><button>Add table</button></form>
@@ -97,14 +107,41 @@ async function token(){
 }
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
-function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('who').hidden=true;$('login').hidden=false;}
+function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;$('login').hidden=false;}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
  actions.forEach(([label,fn])=>{const b=el('button',label,'light');b.onclick=()=>run(fn,b);a.append(b);});r.append(l,a);return r;}
 function fill(id,rows,empty){$(id).replaceChildren(...(rows.length?rows:[el('div',empty,'muted')]));}
 const rupees=p=>'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
-const canManage=()=>['owner','manager'].includes(current.role);
+const canManage=()=>current.active&&['owner','manager'].includes(current.role);
+const canTake=()=>current.active&&['owner','manager','waiter'].includes(current.role);
+const day=d=>d?new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'not set';
+async function checkSubscription(){
+ const me=current,sub=await db('rpc/my_subscription',{method:'POST',body:{p_restaurant_id:me.restaurant_id}});
+ if(current!==me)return;
+ me.active=sub.active;
+ const late=sub.active&&new Date(sub.end)<new Date();
+ $('subInfo').textContent=!sub.active?'Subscription is not active. New orders and menu or table changes are off. Contact WebServe to renew.':late?`Subscription ended on ${day(sub.end)}. Renew within 3 days of that date.`:`${sub.status==='trialing'?'Free trial':'Subscription'} valid till ${day(sub.end)}.`;
+ document.querySelectorAll('.manage').forEach(e=>e.hidden=!canManage());
+ document.querySelectorAll('.take').forEach(e=>e.hidden=!canTake());
+}
+async function loadAdmin(){
+ const owner=session?.userId,list=await db('rpc/admin_list_restaurants',{method:'POST',body:{}});
+ if(session?.userId!==owner)return;
+ $('adminSummary').textContent=`${list.length} restaurants · ${list.filter(r=>r.active).length} with access on (includes trials)`;
+ fill('adminList',list.map(r=>{
+  const act=async(fn,body)=>{try{await db('rpc/'+fn,{method:'POST',body:{p_restaurant_id:r.id,...body}});}finally{await loadAdmin();if(current)await loadData();}show('Saved',true);};
+  const suspended=r.status==='suspended';
+  return row(r.name,`${r.owners||'No owner'} · ${r.plan||'no plan'} · ${r.status||'no subscription'} · ends ${day(r.end)} · access ${r.active?'ON':'OFF'}`,[
+   ['Renew',async()=>{
+    const m=prompt(`Renew ${r.name} for how many months? (1-12)`,'1');if(m===null)return;
+    const months=Number(m);if(!Number.isInteger(months)||months<1||months>12)throw new Error('Enter 1 to 12 months.');
+    const note=prompt(`Check that you received ₹${499*months}. Enter the payment reference or a note:`);if(note===null)return;
+    await act('admin_renew',{p_months:months,p_expected_end:r.end,p_payment_note:note});}],
+   [suspended?'Resume':'Suspend',async()=>{if(!confirm(`${suspended?'Resume':'Suspend'} ${r.name}?`))return;await act('admin_set_suspended',{p_suspended:!suspended});}]]);
+ }),'No restaurants yet.');
+}
 
 async function run(fn,button){
  show('');if(button)button.disabled=true;
@@ -119,6 +156,7 @@ async function change(table,id,patch){
 async function add(table,data){await db(table,{method:'POST',body:{restaurant_id:current.restaurant_id,...data},prefer:'return=minimal'});}
 
 async function loadData(){
+ await checkSubscription();
  const rid=current.restaurant_id,f='restaurant_id=eq.'+rid;
  const [tables,cats,items]=await Promise.all([
   db(`restaurant_tables?${f}&select=id,table_name,is_enabled&order=created_at`),
@@ -176,15 +214,19 @@ async function selectRestaurant(i){
  draftId=null;menuItems=[];$('picker').replaceChildren();$('orderForm').reset();
  current=memberships[i];
  $('whoText').textContent=`${current.restaurants?.name||'Restaurant'} · ${current.role}`;
- document.querySelectorAll('.manage').forEach(e=>e.hidden=!canManage());
- document.querySelectorAll('.take').forEach(e=>e.hidden=!['owner','manager','waiter'].includes(current.role));
+ current.active=false;$('subInfo').textContent='Checking subscription…';
+ document.querySelectorAll('.manage,.take').forEach(e=>e.hidden=true);
  ['tableList','menuList','orderList','kitchenList'].forEach(id=>fill(id,[],'Loading…'));
  await loadData();
 }
 async function start(){
- const list=await db(`restaurant_members?user_id=eq.${session.userId}&select=restaurant_id,role,restaurants(name)`);
- $('login').hidden=true;$('who').hidden=false;
- if(!list.length){$('whoText').textContent=session.email;throw new Error('This account is not linked to a restaurant. Run the owner setup SQL, then log in again.');}
+ const [list,isAdmin]=await Promise.all([
+  db(`restaurant_members?user_id=eq.${session.userId}&select=restaurant_id,role,restaurants(name)`),
+  db('rpc/is_platform_admin',{method:'POST',body:{}})]);
+ $('login').hidden=true;$('who').hidden=false;$('whoText').textContent=session.email;
+ $('adminPanel').hidden=isAdmin!==true;
+ if(isAdmin===true){$('admin').hidden=list.length>0;await loadAdmin();}
+ if(!list.length){if(isAdmin===true)return;throw new Error('This account is not linked to a restaurant. Contact WebServe.');}
  memberships=list;
  $('switch').replaceChildren(...list.map((m,i)=>new Option(m.restaurants?.name||'Restaurant',i)));$('switch').hidden=list.length<2;
  $('app').hidden=false;await selectRestaurant(0);
@@ -208,6 +250,11 @@ onSubmit('orderForm',async()=>{
  await db('rpc/create_order',{method:'POST',body:{p_order_id:draftId.id,...body}});
  draftId=null;$('orderForm').reset();updateTotal();show('Order placed',true);await loadOrders();
 });
+onSubmit('newRestForm',async()=>{
+ await db('rpc/admin_create_restaurant',{method:'POST',body:{p_name:$('restName').value.trim(),p_owner_email:$('ownerEmail').value.trim()}});
+ $('newRestForm').reset();await loadAdmin();show('Restaurant added with a 7-day trial',true);
+});
+$('adminToggle').onclick=()=>run(async()=>{$('admin').hidden=!$('admin').hidden;if(!$('admin').hidden)await loadAdmin();},$('adminToggle'));
 $('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen'].forEach(s=>$(s).hidden=s!==t);if(t!=='tables')run(loadData);};
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
