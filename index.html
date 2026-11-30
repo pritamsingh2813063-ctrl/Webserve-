@@ -17,7 +17,9 @@ label{display:grid;gap:5px;margin-bottom:12px;font-size:13px;font-weight:700}
 nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{background:#e3eaf2;color:#334155}nav button.active{background:#142238;color:#fff}
 .form input,.form select{flex:1 1 140px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.item:last-child{border:0}
-.qty{width:80px}.muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
+.qty{width:80px}.hero{text-align:center;padding:28px 8px}.hero h1{font-size:28px;line-height:1.2;margin:0 0 10px}.cta{display:inline-block;background:#21c79a;color:#083c31;font-weight:700;text-decoration:none;border-radius:9px;padding:12px 18px;margin:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px}.grid .card{margin:0}.grid h3,.card h2{margin-top:0}.price{font-size:32px;font-weight:800}
+.muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
 #msg{position:sticky;top:8px;z-index:2;padding:11px 14px;border-radius:10px;background:#fff0f1;color:#a82635;margin-bottom:12px}#msg.ok{background:#e7f9f2;color:#12684d}
 </style>
 </head>
@@ -25,11 +27,27 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 <header><div class="brand">Web<span>Serve</span></div><div id="who" hidden><span id="whoText"></span> <select id="switch" aria-label="Restaurant" hidden></select> <button class="light" id="pwToggle" type="button">Change password</button> <button class="light" id="logout">Logout</button></div></header>
 <main>
 <div id="msg" role="status" hidden></div>
-<form class="card" id="login">
+<div id="landing">
+ <div class="hero"><h1>Restaurant orders, from table to kitchen</h1>
+  <p>WebServe helps you manage your menu, take orders and follow them on a kitchen screen, using a phone or computer.</p>
+  <a class="cta" href="https://www.instagram.com/adityyachaudhary/" target="_blank" rel="noopener noreferrer">Message us on Instagram</a>
+  <button class="light" type="button" id="showLogin">Staff login</button></div>
+ <div class="grid">
+  <div class="card"><h3>Menu and prices</h3><p>Add categories and items, change prices and mark items unavailable.</p></div>
+  <div class="card"><h3>Tables and orders</h3><p>Add your tables and take table or takeaway orders. Order totals come from your saved menu prices.</p></div>
+  <div class="card"><h3>Kitchen screen</h3><p>Move orders from preparing to ready. Order screens refresh every few seconds while open. Internet is required.</p></div>
+ </div>
+ <div class="card"><h2>Simple pricing</h2><div class="price">₹499 <span class="muted">per month</span></div>
+  <p>Start with a 7-day free trial. We set up your account for you.</p>
+  <p class="muted">Not included yet: customer QR ordering, customer bills and online payments.</p>
+  <a class="cta" href="https://www.instagram.com/adityyachaudhary/" target="_blank" rel="noopener noreferrer">Ask for a free trial</a>
+  <p class="muted">Instagram: @adityyachaudhary</p></div>
+</div>
+<form class="card" id="login" hidden>
  <h2>Staff login</h2>
  <label>Email<input id="email" type="email" autocomplete="username" required></label>
  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
- <button id="loginBtn">Login</button>
+ <div class="acts"><button id="loginBtn">Login</button><button class="light" type="button" id="backHome">Back</button></div>
 </form>
 <form class="card" id="pwForm" hidden>
  <h3>Change password</h3>
@@ -106,7 +124,7 @@ async function token(){
  if(Date.now()>session.expires-60000){
   refreshing=refreshing||request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh}})
    .then(d=>setSession(makeSession(d)))
-   .catch(e=>{if(e.status===400||e.status===401){signOut();throw new Error('Session expired. Please log in again.');}throw e;})
+   .catch(e=>{if(e.status===400||e.status===401){signOut();showPage('login');throw new Error('Session expired. Please log in again.');}throw e;})
    .finally(()=>refreshing=null);
   await refreshing;
  }
@@ -114,7 +132,8 @@ async function token(){
 }
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
-function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;$('login').hidden=false;}
+function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;showPage('landing');}
+function showPage(name){$('landing').hidden=name!=='landing';$('login').hidden=name!=='login';}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
@@ -230,7 +249,7 @@ async function start(){
  const [list,isAdmin]=await Promise.all([
   db(`restaurant_members?user_id=eq.${session.userId}&select=restaurant_id,role,restaurants(name)`),
   db('rpc/is_platform_admin',{method:'POST',body:{}})]);
- $('login').hidden=true;$('who').hidden=false;$('whoText').textContent=session.email;
+ showPage();$('who').hidden=false;$('whoText').textContent=session.email;
  $('adminPanel').hidden=isAdmin!==true;
  if(isAdmin===true){$('admin').hidden=list.length>0;await loadAdmin();}
  if(!list.length){if(isAdmin===true)return;throw new Error('This account is not linked to a restaurant. Contact WebServe.');}
@@ -285,7 +304,9 @@ $('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');documen
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
 $('logout').onclick=()=>{const t=session?.access;signOut();show('');if(t)request('/auth/v1/logout?scope=local',{method:'POST',token:t}).catch(()=>{});};
-if(session)run(start);
+$('showLogin').onclick=()=>{show('');showPage('login');window.scrollTo(0,0);$('email').focus();};
+$('backHome').onclick=()=>{show('');$('login').reset();showPage('landing');};
+if(session){showPage();run(async()=>{try{await start();}catch(e){if($('who').hidden)showPage('login');throw e;}});}
 </script>
 </body>
 </html>
