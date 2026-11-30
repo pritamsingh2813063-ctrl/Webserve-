@@ -19,6 +19,9 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.item:last-child{border:0}
 .qty{width:80px}.hero{text-align:center;padding:28px 8px}.hero h1{font-size:28px;line-height:1.2;margin:0 0 10px}.cta{display:inline-block;background:#21c79a;color:#083c31;font-weight:700;text-decoration:none;border-radius:9px;padding:12px 18px;margin:4px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px}.grid .card{margin:0}.grid h3,.card h2{margin-top:0}.price{font-size:32px;font-weight:800}
+#receipt table{width:100%;border-collapse:collapse}#receipt td{padding:3px 0;vertical-align:top}#receipt td+td{text-align:right;padding-left:8px}
+#receiptBox{position:fixed;inset:0;background:#0c1729a8;z-index:5;overflow:auto;padding:16px}.paper{max-width:380px;margin:auto;background:#fff;border-radius:12px;padding:18px;overflow-wrap:anywhere}
+@media print{body{background:#fff}body.printing>*:not(#receiptBox){display:none!important}body.printing #receiptBox{position:static;background:none;padding:0}body.printing #receiptBox .noprint{display:none}}
 .muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
 #msg{position:sticky;top:8px;z-index:2;padding:11px 14px;border-radius:10px;background:#fff0f1;color:#a82635;margin-bottom:12px}#msg.ok{background:#e7f9f2;color:#12684d}
 </style>
@@ -36,10 +39,11 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
   <div class="card"><h3>Menu and prices</h3><p>Add categories and items, change prices and mark items unavailable.</p></div>
   <div class="card"><h3>Tables and orders</h3><p>Add your tables and take table or takeaway orders. Order totals come from your saved menu prices.</p></div>
   <div class="card"><h3>Kitchen screen</h3><p>Move orders from preparing to ready. Order screens refresh every few seconds while open. Internet is required.</p></div>
+  <div class="card"><h3>Billing and staff</h3><p>Create printable bills, record cash, UPI or card payments, and use separate staff logins that we set up for you.</p></div>
  </div>
  <div class="card"><h2>Simple pricing</h2><div class="price">₹499 <span class="muted">per month</span></div>
   <p>Start with a 7-day free trial. We set up your account for you.</p>
-  <p class="muted">Not included yet: customer QR ordering, customer bills and online payments.</p>
+  <p class="muted">Not included yet: customer QR ordering and online payment collection.</p>
   <a class="cta" href="https://www.instagram.com/adityyachaudhary/" target="_blank" rel="noopener noreferrer">Ask for a free trial</a>
   <p class="muted">Instagram: @adityyachaudhary</p></div>
 </div>
@@ -67,7 +71,7 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 </div>
 <div id="app" hidden>
  <p class="card" id="subInfo"></p>
- <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button></nav>
+ <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button><button data-tab="billing" class="take-tab">Billing</button><button data-tab="staff" class="staff-tab">Staff</button></nav>
  <section id="tables">
   <form class="card form manage" id="tableForm"><input id="tableName" placeholder="Table name, e.g. Table 1" maxlength="40" required><button>Add table</button></form>
   <div class="card" id="tableList"></div>
@@ -88,9 +92,23 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
   </form>
   <button class="light" id="refresh">Refresh</button><div class="card" id="orderList"></div>
  </section>
+ <section id="billing" hidden>
+  <div class="acts" style="margin-bottom:12px"><button class="light" id="billRefresh">Refresh</button></div>
+  <h3>Unpaid</h3><div id="openBills"></div>
+  <h3>Today</h3><p id="todayTotal" class="muted"></p>
+  <h3>Recent bills</h3><div class="card" id="billList"></div>
+  <form class="card" id="settingsForm"><h3>Bill settings</h3>
+   <label>Address on bill<input id="setAddress" maxlength="300"></label>
+   <label>GSTIN (leave empty if not registered)<input id="setGstin" maxlength="15"></label>
+   <label>GST rate % (0 = no GST)<input id="setRate" type="number" min="0" max="40" step="0.01" value="0" required></label>
+   <label>Menu prices<select id="setInclusive"><option value="no">GST is added to menu prices</option><option value="yes">Menu prices include GST</option></select></label>
+   <p class="muted">Check the GST rate and bill format with your CA.</p><button>Save settings</button></form>
+ </section>
+ <section id="staff" hidden><p class="muted">To add a manager, waiter or kitchen login, contact WebServe.</p><div class="card" id="staffList"></div></section>
  <section id="kitchen" hidden><p class="muted" id="updated">Updates every 5 seconds.</p><div class="card" id="kitchenList"></div></section>
 </div>
 </main>
+<div id="receiptBox" hidden><div class="paper"><div id="receiptBody"></div><div class="acts noprint" style="margin-top:14px"><button id="printBill">Print / Save PDF</button><button class="light" id="closeBill">Close</button></div></div></div>
 <script>
 // Publishable key browser me rakhne ke liye hoti hai. Secret / service_role key yahan kabhi na daalein.
 const URL_BASE='https://cipsqpcabvazsopyfalu.supabase.co';
@@ -132,14 +150,15 @@ async function token(){
 }
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
-function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;showPage('landing');}
+function closeReceipt(){$('receiptBox').hidden=true;$('receiptBody').replaceChildren();}
+function signOut(){closeReceipt();settings=null;billDrafts={};['openBills','billList','todayTotal','staffList'].forEach(i=>$(i).replaceChildren());$('settingsForm').reset();setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;showPage('landing');}
 function showPage(name){$('landing').hidden=name!=='landing';$('login').hidden=name!=='login';}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
  actions.forEach(([label,fn])=>{const b=el('button',label,'light');b.onclick=()=>run(fn,b);a.append(b);});r.append(l,a);return r;}
 function fill(id,rows,empty){$(id).replaceChildren(...(rows.length?rows:[el('div',empty,'muted')]));}
-const rupees=p=>'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
+const rupees=p=>'₹'+(p/100).toLocaleString('en-IN',{minimumFractionDigits:p%100?2:0,maximumFractionDigits:2});
 const canManage=()=>current.active&&['owner','manager'].includes(current.role);
 const canTake=()=>current.active&&['owner','manager','waiter'].includes(current.role);
 const day=d=>d?new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'not set';
@@ -165,7 +184,17 @@ async function loadAdmin(){
     const months=Number(m);if(!Number.isInteger(months)||months<1||months>12)throw new Error('Enter 1 to 12 months.');
     const note=prompt(`Check that you received ₹${499*months}. Enter the payment reference or a note:`);if(note===null)return;
     await act('admin_renew',{p_months:months,p_expected_end:r.end,p_payment_note:note});}],
-   [suspended?'Resume':'Suspend',async()=>{if(!confirm(`${suspended?'Resume':'Suspend'} ${r.name}?`))return;await act('admin_set_suspended',{p_suspended:!suspended});}]]);
+   [suspended?'Resume':'Suspend',async()=>{if(!confirm(`${suspended?'Resume':'Suspend'} ${r.name}?`))return;await act('admin_set_suspended',{p_suspended:!suspended});}],
+   ['Add staff',async()=>{
+    const email=prompt(`Staff email for ${r.name} (first create this user in Supabase):`);if(email===null)return;
+    const role=prompt('Role: manager, waiter or kitchen','waiter');if(role===null)return;
+    await act('admin_add_staff',{p_email:email.trim(),p_role:role.trim().toLowerCase()});}],
+   ['Remove staff',async()=>{
+    const staff=await db('rpc/list_staff',{method:'POST',body:{p_restaurant_id:r.id}});
+    const others=staff.filter(m=>m.role!=='owner');if(!others.length)throw new Error('This restaurant has no staff to remove.');
+    const email=prompt('Type the email to remove:\n'+others.map(m=>`${m.email} (${m.role})`).join('\n'));if(email===null)return;
+    const found=others.find(m=>m.email.toLowerCase()===email.trim().toLowerCase());if(!found)throw new Error('This email is not in the staff list.');
+    await act('remove_staff',{p_user_id:found.user_id});}]]);
  }),'No restaurants yet.');
 }
 
@@ -215,19 +244,94 @@ const steps={pending:[['Start preparing','preparing',['owner','manager','kitchen
  ready:[['Mark served','served',['owner','manager','waiter']],['Cancel order','cancelled',['owner','manager']]]};
 function orderRow(o){
  const role=current.role,items=(o.order_items||[]).map(i=>`${i.quantity} × ${i.item_name}`).join(', ');
- const actions=(steps[o.status]||[]).filter(s=>s[2].includes(role)).map(([label,next])=>[label,async()=>{
+ const actions=(steps[o.status]||[]).filter(s=>s[2].includes(role)&&!(o.bill_id&&s[1]==='cancelled')).map(([label,next])=>[label,async()=>{
   if(next==='cancelled'&&!confirm('Cancel this order?'))return;
   try{await db('rpc/set_order_status',{method:'POST',body:{p_order_id:o.id,p_status:next}});}finally{await loadOrders();}}]);
- return row(`${o.restaurant_tables?.table_name||'Takeaway'} · #${o.id.slice(0,6)}`,`${items}${o.notes?' · Note: '+o.notes:''} · ${o.status} · ${rupees(o.total_paise)} · ${new Date(o.created_at).toLocaleString('en-IN')}`,actions);
+ return row(`${o.restaurant_tables?.table_name||'Takeaway'} · #${o.id.slice(0,6)}`,`${items}${o.notes?' · Note: '+o.notes:''} · ${o.status}${o.bill_id?' · PAID':''} · ${rupees(o.total_paise)} · ${new Date(o.created_at).toLocaleString('en-IN')}`,actions);
 }
 async function loadOrders(){
  const rid=current.restaurant_id,seq=++orderSeq;
- const q=`orders?restaurant_id=eq.${rid}&select=id,status,total_paise,created_at,notes,restaurant_tables(table_name),order_items(item_name,quantity)`;
+ const q=`orders?restaurant_id=eq.${rid}&select=id,status,total_paise,created_at,notes,bill_id,restaurant_tables(table_name),order_items(item_name,quantity)`;
  const [recent,active]=await Promise.all([db(q+'&order=created_at.desc&limit=50'),db(q+'&status=in.(pending,preparing,ready)&order=created_at.asc&limit=200')]);
  if(seq!==orderSeq||!current||current.restaurant_id!==rid)return;
  fill('orderList',recent.map(orderRow),'No orders yet.');
  fill('kitchenList',active.map(orderRow),'No active orders.');
  $('updated').textContent='Updates every 5 seconds. Last update: '+new Date().toLocaleTimeString('en-IN');
+}
+const isRole=(...r)=>r.includes(current.role);
+const methods={cash:'Cash',upi:'UPI',card:'Card'};
+let settings=null,billDrafts={},billSeq=0;
+function amounts(sub,discount){
+ const rate=Number(settings.gst_rate),after=sub-discount;
+ if(settings.gst_inclusive)return{total:after,tax:Math.round(after-after*100/(100+rate))};
+ const tax=Math.round(after*Math.round(rate*100)/10000);return{total:after+tax,tax};
+}
+function billCard(label,orders){
+ const card=el('div',null,'card'),sub=orders.reduce((a,o)=>a+o.total_paise,0),ids=orders.map(o=>o.id);
+ card.append(el('strong',label));
+ orders.forEach(o=>card.append(el('div',`${(o.order_items||[]).map(i=>`${i.quantity} × ${i.item_name}`).join(', ')} · ${o.status} · ${rupees(o.total_paise)}`,'muted')));
+ const sum=el('p'),disc=el('input'),method=el('select'),btn=el('button','Payment received: create bill');
+ method.append(new Option('Payment method',''),...Object.entries(methods).map(([v,t])=>new Option(t,v)));method.setAttribute('aria-label','Payment method');
+ Object.assign(disc,{type:'number',min:0,step:'0.01',placeholder:'Discount ₹'});
+ const discount=()=>Math.round(Number(disc.value||0)*100);
+ const valid=d=>Number.isFinite(d)&&d>=0&&d<=sub;
+ const update=()=>{const d=discount();if(!valid(d)){sum.textContent='Discount is not valid';return;}const a=amounts(sub,d);sum.textContent=`Subtotal ${rupees(sub)}${d?` · Discount ${rupees(d)}`:''}${Number(settings.gst_rate)?` · GST ${rupees(a.tax)}${settings.gst_inclusive?' (included)':''}`:''} · To pay ${rupees(a.total)}`;};
+ disc.oninput=update;update();
+ const controls=el('div',null,'form');if(isRole('owner','manager'))controls.append(disc);controls.append(method,btn);
+ btn.onclick=()=>run(async()=>{
+  const d=discount();if(!valid(d))throw new Error('Discount is not valid.');
+  if(!method.value)throw new Error('Choose a payment method.');
+  const total=amounts(sub,d).total,rid=current.restaurant_id;
+  if(!confirm(`${label}: have you received ${rupees(total)} by ${methods[method.value]}?`))return;
+  const body={p_restaurant_id:rid,p_order_ids:ids,p_discount_paise:d,p_method:method.value,p_expected_total:total};
+  const key=JSON.stringify(body),id=billDrafts[key]||(billDrafts[key]=newId());
+  try{await db('rpc/create_bill',{method:'POST',body:{p_bill_id:id,...body}});}
+  catch(e){try{await loadBilling();}catch(ignore){}throw e;}
+  delete billDrafts[key];await loadBilling();await openReceipt(id);show('Bill saved',true);
+ },btn);
+ card.append(sum,controls);return card;
+}
+async function loadBilling(){
+ if(!isRole('owner','manager','waiter'))return;
+ const rid=current.restaurant_id,seq=++billSeq,f='restaurant_id=eq.'+rid,midnight=new Date();midnight.setHours(0,0,0,0);
+ const [conf,open,recent,today]=await Promise.all([
+  db(`billing_settings?${f}&select=address,gstin,gst_rate,gst_inclusive`),
+  db(`orders?${f}&bill_id=is.null&status=neq.cancelled&select=id,status,total_paise,table_id,restaurant_tables(table_name),order_items(item_name,quantity)&order=created_at.asc&limit=500`),
+  db(`bills?${f}&select=id,bill_no,table_label,total_paise,method,created_at,voided_at&order=bill_no.desc&limit=50`),
+  db(`bills?${f}&created_at=gte.${midnight.toISOString()}&voided_at=is.null&select=total_paise,method&limit=1000`)]);
+ if(seq!==billSeq||!current||current.restaurant_id!==rid)return;
+ settings=conf[0]||{address:'',gstin:'',gst_rate:0,gst_inclusive:false};
+ $('setAddress').value=settings.address;$('setGstin').value=settings.gstin;$('setRate').value=Number(settings.gst_rate);$('setInclusive').value=settings.gst_inclusive?'yes':'no';
+ const groups=new Map();
+ open.forEach(o=>{const k=o.table_id||o.id;if(!groups.has(k))groups.set(k,{label:o.table_id?o.restaurant_tables?.table_name||'Table':'Takeaway #'+o.id.slice(0,6),orders:[]});groups.get(k).orders.push(o);});
+ fill('openBills',[...groups.values()].map(g=>billCard(g.label,g.orders)),'No unpaid orders.');
+ const sum=l=>l.reduce((a,b)=>a+b.total_paise,0);
+ $('todayTotal').textContent=today.length>=1000?'More than 999 bills today. Total is not shown.':`${today.length} bills · ${rupees(sum(today))} (`+Object.entries(methods).map(([k,t])=>`${t} ${rupees(sum(today.filter(b=>b.method===k)))}`).join(', ')+')';
+ fill('billList',recent.map(b=>{const actions=[['View',()=>openReceipt(b.id)]];
+  if(!b.voided_at&&isRole('owner','manager'))actions.push(['Void',async()=>{const reason=prompt(`Reason to void bill #${b.bill_no}? Its orders will become unpaid again. Any refund must be done by you.`);if(reason===null)return;await db('rpc/void_bill',{method:'POST',body:{p_bill_id:b.id,p_reason:reason}});await loadBilling();show('Bill voided',true);}]);
+  return row(`Bill #${b.bill_no} · ${b.table_label}${b.voided_at?' · VOID':''}`,`${rupees(b.total_paise)} · ${methods[b.method]} · ${new Date(b.created_at).toLocaleString('en-IN')}`,actions);}),'No bills yet.');
+}
+async function openReceipt(id){
+ const rid=current.restaurant_id,[b]=await db(`bills?id=eq.${id}&restaurant_id=eq.${rid}&select=*`);
+ if(!b)throw new Error('Bill not found.');
+ if(current?.restaurant_id!==rid)return;
+ const box=$('receiptBody'),table=el('table');
+ const line=(a,c)=>{const tr=el('tr');tr.append(el('td',a),el('td',c));table.append(tr);};
+ box.replaceChildren(el('h2',b.restaurant_name));
+ if(b.address)box.append(el('div',b.address));if(b.gstin)box.append(el('div','GSTIN: '+b.gstin));
+ box.append(el('p',`Bill #${b.bill_no} · ${b.table_label} · ${new Date(b.created_at).toLocaleString('en-IN')}`));
+ if(b.voided_at)box.append(el('h2','VOID: '+b.void_reason));
+ b.items.forEach(i=>line(`${i.qty} × ${i.name} @ ${rupees(i.price)}`,rupees(i.total)));
+ line('Subtotal',rupees(b.subtotal_paise));if(b.discount_paise)line('Discount','- '+rupees(b.discount_paise));
+ if(Number(b.gst_rate)){const half=Math.floor(b.tax_paise/2),note=b.gst_inclusive?' included':'';line(`CGST ${Number(b.gst_rate)/2}%${note}`,rupees(half));line(`SGST ${Number(b.gst_rate)/2}%${note}`,rupees(b.tax_paise-half));}
+ line('Total',rupees(b.total_paise));line('Paid by',methods[b.method]);
+ box.append(table);$('receiptBox').hidden=false;
+}
+async function loadStaff(){
+ if(!isRole('owner','manager'))return;
+ const rid=current.restaurant_id,list=await db('rpc/list_staff',{method:'POST',body:{p_restaurant_id:rid}});
+ if(current?.restaurant_id!==rid)return;
+ fill('staffList',list.map(m=>row(m.email,m.role,m.role!=='owner'&&current.role==='owner'?[['Remove',async()=>{if(!confirm(`Remove ${m.email}?`))return;await db('rpc/remove_staff',{method:'POST',body:{p_restaurant_id:rid,p_user_id:m.user_id}});await loadStaff();show('Staff removed',true);}]]:[])),'No staff yet.');
 }
 let polling=false;
 setInterval(async()=>{
@@ -240,6 +344,10 @@ async function selectRestaurant(i){
  draftId=null;menuItems=[];$('picker').replaceChildren();$('orderForm').reset();
  current=memberships[i];
  $('whoText').textContent=`${current.restaurants?.name||'Restaurant'} · ${current.role}`;
+ billDrafts={};settings=null;closeReceipt();
+ ['openBills','billList','todayTotal','staffList'].forEach(i=>$(i).replaceChildren());$('settingsForm').reset();
+ document.querySelector('.take-tab').hidden=!isRole('owner','manager','waiter');document.querySelector('.staff-tab').hidden=!isRole('owner','manager');$('settingsForm').hidden=!isRole('owner');
+ document.querySelector('[data-tab=tables]').click();
  current.active=false;$('subInfo').textContent='Checking subscription…';
  document.querySelectorAll('.manage,.take').forEach(e=>e.hidden=true);
  ['tableList','menuList','orderList','kitchenList'].forEach(id=>fill(id,[],'Loading…'));
@@ -300,7 +408,15 @@ onSubmit('pwForm',async()=>{
  try{await request('/auth/v1/logout?scope=others',{method:'POST',token:fresh.access_token});show('Password changed',true);}
  catch(e){show('Password changed, but other devices could not be signed out.',true);}
 });
-$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen'].forEach(s=>$(s).hidden=s!==t);if(t!=='tables')run(loadData);};
+onSubmit('settingsForm',async()=>{
+ await db('rpc/save_billing_settings',{method:'POST',body:{p_restaurant_id:current.restaurant_id,p_address:$('setAddress').value,p_gstin:$('setGstin').value,p_rate:Number($('setRate').value),p_inclusive:$('setInclusive').value==='yes'}});
+ await loadBilling();show('Settings saved',true);
+});
+$('billRefresh').onclick=()=>run(loadBilling,$('billRefresh'));
+$('closeBill').onclick=closeReceipt;
+$('printBill').onclick=()=>{document.body.classList.add('printing');window.print();};
+window.addEventListener('afterprint',()=>document.body.classList.remove('printing'));
+$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen','billing','staff'].forEach(s=>$(s).hidden=s!==t);if(t==='billing')run(loadBilling);else if(t==='staff')run(loadStaff);else if(t!=='tables')run(loadData);};
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
 $('logout').onclick=()=>{const t=session?.access;signOut();show('');if(t)request('/auth/v1/logout?scope=local',{method:'POST',token:t}).catch(()=>{});};
