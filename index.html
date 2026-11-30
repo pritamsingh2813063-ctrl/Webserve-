@@ -22,7 +22,7 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 </style>
 </head>
 <body>
-<header><div class="brand">Web<span>Serve</span></div><div id="who" hidden><span id="whoText"></span> <select id="switch" aria-label="Restaurant" hidden></select> <button class="light" id="logout">Logout</button></div></header>
+<header><div class="brand">Web<span>Serve</span></div><div id="who" hidden><span id="whoText"></span> <select id="switch" aria-label="Restaurant" hidden></select> <button class="light" id="pwToggle" type="button">Change password</button> <button class="light" id="logout">Logout</button></div></header>
 <main>
 <div id="msg" role="status" hidden></div>
 <form class="card" id="login">
@@ -30,6 +30,13 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <label>Email<input id="email" type="email" autocomplete="username" required></label>
  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
  <button id="loginBtn">Login</button>
+</form>
+<form class="card" id="pwForm" hidden>
+ <h3>Change password</h3>
+ <label>Current password<input id="pwOld" type="password" autocomplete="current-password" required></label>
+ <label>New password (at least 8 characters)<input id="pwNew" type="password" autocomplete="new-password" required></label>
+ <label>Repeat new password<input id="pwAgain" type="password" autocomplete="new-password" required></label>
+ <div class="acts"><button>Save password</button><button class="light" type="button" id="pwCancel">Cancel</button></div>
 </form>
 <div id="adminPanel" hidden>
  <div class="acts" style="margin-bottom:12px"><button class="light" id="adminToggle">Super Admin</button></div>
@@ -107,7 +114,7 @@ async function token(){
 }
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
-function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;$('login').hidden=false;}
+function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;$('login').hidden=false;}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
@@ -255,6 +262,25 @@ onSubmit('newRestForm',async()=>{
  $('newRestForm').reset();await loadAdmin();show('Restaurant added with a 7-day trial',true);
 });
 $('adminToggle').onclick=()=>run(async()=>{$('admin').hidden=!$('admin').hidden;if(!$('admin').hidden)await loadAdmin();},$('adminToggle'));
+function closePassword(){$('pwForm').reset();$('pwForm').hidden=true;}
+$('pwToggle').onclick=()=>{show('');if($('pwForm').hidden)$('pwForm').hidden=false;else closePassword();};
+$('pwCancel').onclick=()=>{show('');closePassword();};
+onSubmit('pwForm',async()=>{
+ const old=$('pwOld').value,next=$('pwNew').value,me=session;
+ if(next.length<8)throw new Error('New password must be at least 8 characters.');
+ if(next!==$('pwAgain').value)throw new Error('The new passwords do not match.');
+ if(next===old)throw new Error('New password must be different from the current one.');
+ // Current password ki jaanch, aur taaza session
+ let fresh;
+ try{fresh=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:me.email,password:old}});}
+ catch(e){throw new Error(e.status===400?'Current password is not correct.':e.message);}
+ if(session?.userId!==me.userId)return;
+ setSession(makeSession(fresh));
+ await request('/auth/v1/user',{method:'PUT',token:fresh.access_token,body:{password:next,current_password:old}});
+ closePassword();
+ try{await request('/auth/v1/logout?scope=others',{method:'POST',token:fresh.access_token});show('Password changed',true);}
+ catch(e){show('Password changed, but other devices could not be signed out.',true);}
+});
 $('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen'].forEach(s=>$(s).hidden=s!==t);if(t!=='tables')run(loadData);};
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
