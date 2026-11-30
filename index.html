@@ -17,7 +17,7 @@ label{display:grid;gap:5px;margin-bottom:12px;font-size:13px;font-weight:700}
 nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{background:#e3eaf2;color:#334155}nav button.active{background:#142238;color:#fff}
 .form input,.form select{flex:1 1 140px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.item:last-child{border:0}
-.muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
+.qty{width:80px}.muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
 #msg{position:sticky;top:8px;z-index:2;padding:11px 14px;border-radius:10px;background:#fff0f1;color:#a82635;margin-bottom:12px}#msg.ok{background:#e7f9f2;color:#12684d}
 </style>
 </head>
@@ -32,7 +32,7 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <button id="loginBtn">Login</button>
 </form>
 <div id="app" hidden>
- <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button></nav>
+ <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button></nav>
  <section id="tables">
   <form class="card form manage" id="tableForm"><input id="tableName" placeholder="Table name, e.g. Table 1" maxlength="40" required><button>Add table</button></form>
   <div class="card" id="tableList"></div>
@@ -42,7 +42,18 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
   <form class="card form manage" id="itemForm"><input id="itemName" placeholder="Item name" maxlength="60" required><select id="itemCat" aria-label="Category"></select><input id="itemPrice" type="number" min="1" step="0.01" placeholder="Price ₹" required><button>Add item</button></form>
   <div class="card" id="menuList"></div>
  </section>
- <section id="orders" hidden><p class="muted">Orders are view-only for now. Taking orders comes in the next step.</p><button class="light" id="refresh">Refresh</button><div class="card" id="orderList"></div></section>
+ <section id="orders" hidden>
+  <form class="card take" id="orderForm">
+   <h3>New order</h3>
+   <label>Table<select id="orderTable"></select></label>
+   <div id="picker"></div>
+   <label>Note (optional)<input id="orderNote" maxlength="300"></label>
+   <p><strong id="orderTotal">Total: ₹0</strong></p>
+   <button>Place order</button>
+  </form>
+  <button class="light" id="refresh">Refresh</button><div class="card" id="orderList"></div>
+ </section>
+ <section id="kitchen" hidden><p class="muted" id="updated">Updates every 5 seconds.</p><div class="card" id="kitchenList"></div></section>
 </div>
 </main>
 <script>
@@ -50,8 +61,9 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 const URL_BASE='https://cipsqpcabvazsopyfalu.supabase.co';
 const KEY='sb_publishable_6ATijZMFrEBIdvqilkJp1w_CRBlqkhV';
 const $=id=>document.getElementById(id);
+const newId=()=>'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
 const SKEY='ws_session';
-let session=null,memberships=[],current=null,categories=[];
+let session=null,memberships=[],current=null,categories=[],menuItems=[],draftId=null,orderSeq=0;
 try{session=JSON.parse(sessionStorage.getItem(SKEY));}catch(e){}
 
 function show(text,ok){$('msg').textContent=text||'';$('msg').className=ok?'ok':'';$('msg').hidden=!text;}
@@ -85,7 +97,7 @@ async function token(){
 }
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
-function signOut(){setSession(null);memberships=[];current=null;categories=[];['tableList','menuList','orderList','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('who').hidden=true;$('login').hidden=false;}
+function signOut(){setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('who').hidden=true;$('login').hidden=false;}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
@@ -108,11 +120,10 @@ async function add(table,data){await db(table,{method:'POST',body:{restaurant_id
 
 async function loadData(){
  const rid=current.restaurant_id,f='restaurant_id=eq.'+rid;
- const [tables,cats,items,orders]=await Promise.all([
+ const [tables,cats,items]=await Promise.all([
   db(`restaurant_tables?${f}&select=id,table_name,is_enabled&order=created_at`),
   db(`menu_categories?${f}&select=id,name&order=sort_order,name`),
-  db(`menu_items?${f}&select=id,name,price_paise,is_available,category_id&order=name`),
-  db(`orders?${f}&select=id,status,total_paise,created_at,table_id&order=created_at.desc&limit=50`)]);
+  db(`menu_items?${f}&select=id,name,price_paise,is_available,category_id&order=name`)]);
  if(!current||current.restaurant_id!==rid)return;
  categories=cats;const m=canManage();
  fill('tableList',tables.map(t=>row(t.table_name,t.is_enabled?'Enabled':'Disabled',m?[[t.is_enabled?'Disable':'Enable',()=>change('restaurant_tables',t.id,{is_enabled:!t.is_enabled})]]:[])),'No tables yet.');
@@ -122,13 +133,52 @@ async function loadData(){
  fill('menuList',items.map(i=>row(i.name,`${cats.find(c=>c.id===i.category_id)?.name||'No category'} · ${rupees(i.price_paise)} · ${i.is_available?'Available':'Unavailable'}`,m?[
   ['Edit price',async()=>{const v=prompt('New price in ₹ for '+i.name,i.price_paise/100);if(v===null)return;const p=Math.round(Number(v)*100);if(!Number.isFinite(p)||p<100)throw new Error('Enter a price of ₹1 or more.');await change('menu_items',i.id,{price_paise:p});}],
   [i.is_available?'Mark unavailable':'Mark available',()=>change('menu_items',i.id,{is_available:!i.is_available})]]:[])),'No menu items yet.');
- fill('orderList',orders.map(o=>row(tables.find(t=>t.id===o.table_id)?.table_name||'No table',`${o.status} · ${rupees(o.total_paise)} · ${new Date(o.created_at).toLocaleString('en-IN')}`)),'No orders yet.');
+ menuItems=items;renderOrderForm(tables);
+ await loadOrders();
 }
+function quantities(){return [...document.querySelectorAll('#picker input')].map(i=>({menu_item_id:i.dataset.id,quantity:Number(i.value||0)}));}
+function updateTotal(){const total=quantities().reduce((a,l)=>a+(menuItems.find(m=>m.id===l.menu_item_id)?.price_paise||0)*Math.max(0,l.quantity),0);$('orderTotal').textContent='Total: '+rupees(total);}
+function renderOrderForm(tables){
+ const old=Object.fromEntries(quantities().map(l=>[l.menu_item_id,l.quantity])),table=$('orderTable').value;
+ const open=tables.filter(t=>t.is_enabled);
+ $('orderTable').replaceChildren(new Option('Takeaway',''),...open.map(t=>new Option(t.table_name,t.id)));
+ if(open.some(t=>t.id===table))$('orderTable').value=table;
+ fill('picker',menuItems.filter(m=>m.is_available).map(m=>{const r=el('label',null,'item'),i=el('input',null,'qty');Object.assign(i,{type:'number',min:0,max:99,step:1,inputMode:'numeric',placeholder:'0',value:old[m.id]||''});i.dataset.id=m.id;i.oninput=updateTotal;r.append(el('span',`${m.name} · ${rupees(m.price_paise)}`),i);return r;}),'No available menu items.');
+ updateTotal();
+}
+const steps={pending:[['Start preparing','preparing',['owner','manager','kitchen']],['Cancel order','cancelled',['owner','manager','waiter']]],
+ preparing:[['Mark ready','ready',['owner','manager','kitchen']],['Cancel order','cancelled',['owner','manager']]],
+ ready:[['Mark served','served',['owner','manager','waiter']],['Cancel order','cancelled',['owner','manager']]]};
+function orderRow(o){
+ const role=current.role,items=(o.order_items||[]).map(i=>`${i.quantity} × ${i.item_name}`).join(', ');
+ const actions=(steps[o.status]||[]).filter(s=>s[2].includes(role)).map(([label,next])=>[label,async()=>{
+  if(next==='cancelled'&&!confirm('Cancel this order?'))return;
+  try{await db('rpc/set_order_status',{method:'POST',body:{p_order_id:o.id,p_status:next}});}finally{await loadOrders();}}]);
+ return row(`${o.restaurant_tables?.table_name||'Takeaway'} · #${o.id.slice(0,6)}`,`${items}${o.notes?' · Note: '+o.notes:''} · ${o.status} · ${rupees(o.total_paise)} · ${new Date(o.created_at).toLocaleString('en-IN')}`,actions);
+}
+async function loadOrders(){
+ const rid=current.restaurant_id,seq=++orderSeq;
+ const q=`orders?restaurant_id=eq.${rid}&select=id,status,total_paise,created_at,notes,restaurant_tables(table_name),order_items(item_name,quantity)`;
+ const [recent,active]=await Promise.all([db(q+'&order=created_at.desc&limit=50'),db(q+'&status=in.(pending,preparing,ready)&order=created_at.asc&limit=200')]);
+ if(seq!==orderSeq||!current||current.restaurant_id!==rid)return;
+ fill('orderList',recent.map(orderRow),'No orders yet.');
+ fill('kitchenList',active.map(orderRow),'No active orders.');
+ $('updated').textContent='Updates every 5 seconds. Last update: '+new Date().toLocaleTimeString('en-IN');
+}
+let polling=false;
+setInterval(async()=>{
+ if(polling||!current||document.hidden||($('orders').hidden&&$('kitchen').hidden))return;
+ polling=true;
+ try{await loadOrders();}catch(e){$('updated').textContent='Not updating: '+e.message;if(!$('orders').hidden)show('Orders are not updating: '+e.message);}
+ finally{polling=false;}
+},5000);
 async function selectRestaurant(i){
+ draftId=null;menuItems=[];$('picker').replaceChildren();$('orderForm').reset();
  current=memberships[i];
  $('whoText').textContent=`${current.restaurants?.name||'Restaurant'} · ${current.role}`;
  document.querySelectorAll('.manage').forEach(e=>e.hidden=!canManage());
- ['tableList','menuList','orderList'].forEach(id=>fill(id,[],'Loading…'));
+ document.querySelectorAll('.take').forEach(e=>e.hidden=!['owner','manager','waiter'].includes(current.role));
+ ['tableList','menuList','orderList','kitchenList'].forEach(id=>fill(id,[],'Loading…'));
  await loadData();
 }
 async function start(){
@@ -148,7 +198,17 @@ onSubmit('login',async()=>{
 onSubmit('tableForm',async()=>{const n=$('tableName').value.trim();if(!n)throw new Error('Enter a table name.');await add('restaurant_tables',{table_name:n});$('tableForm').reset();await loadData();show('Table added',true);});
 onSubmit('catForm',async()=>{const n=$('catName').value.trim();if(!n)throw new Error('Enter a category name.');if(categories.some(c=>c.name.toLowerCase()===n.toLowerCase()))throw new Error('This category already exists.');await add('menu_categories',{name:n});$('catForm').reset();await loadData();show('Category added',true);});
 onSubmit('itemForm',async()=>{const n=$('itemName').value.trim(),p=Math.round(Number($('itemPrice').value)*100);if(!n||!(p>=100))throw new Error('Enter a name and a price of ₹1 or more.');await add('menu_items',{name:n,price_paise:p,category_id:$('itemCat').value||null});$('itemForm').reset();await loadData();show('Item added',true);});
-$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders'].forEach(s=>$(s).hidden=s!==t);};
+onSubmit('orderForm',async()=>{
+ const lines=quantities().filter(l=>l.quantity!==0);
+ if(!lines.length)throw new Error('Enter a quantity for at least one item.');
+ if(lines.some(l=>!Number.isInteger(l.quantity)||l.quantity<1||l.quantity>99))throw new Error('Quantity must be a whole number from 1 to 99.');
+ const body={p_restaurant_id:current.restaurant_id,p_table_id:$('orderTable').value||null,p_items:lines,p_notes:$('orderNote').value.trim()||null};
+ // Same order dobara bhejne par same id, taaki duplicate na bane
+ const key=JSON.stringify(body);if(draftId?.key!==key)draftId={key,id:newId()};
+ await db('rpc/create_order',{method:'POST',body:{p_order_id:draftId.id,...body}});
+ draftId=null;$('orderForm').reset();updateTotal();show('Order placed',true);await loadOrders();
+});
+$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen'].forEach(s=>$(s).hidden=s!==t);if(t!=='tables')run(loadData);};
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
 $('logout').onclick=()=>{const t=session?.access;signOut();show('');if(t)request('/auth/v1/logout?scope=local',{method:'POST',token:t}).catch(()=>{});};
