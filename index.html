@@ -62,7 +62,7 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <h2>Staff login</h2>
  <label>Email<input id="email" type="email" autocomplete="username" required></label>
  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
- <div class="acts"><button id="loginBtn">Login</button><button class="light" type="button" id="backHome">Back</button></div>
+ <div class="acts"><button id="loginBtn">Login</button><button class="light" type="button" id="backHome">Back</button><button class="light" type="button" id="forgotBtn">Forgot password?</button></div>
 </form>
 <form class="card" id="pwForm" hidden>
  <h3>Change password</h3>
@@ -71,6 +71,9 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <label>Repeat new password<input id="pwAgain" type="password" autocomplete="new-password" required></label>
  <div class="acts"><button>Save password</button><button class="light" type="button" id="pwCancel">Cancel</button></div>
 </form>
+<form class="card" id="resetForm" hidden><h3>Set a new password</h3>
+ <label>New password (at least 8 characters)<input id="resetNew" type="password" autocomplete="new-password" required></label>
+ <label>Repeat new password<input id="resetAgain" type="password" autocomplete="new-password" required></label><button>Save new password</button></form>
 <div id="adminPanel" hidden>
  <div class="acts" style="margin-bottom:12px"><button class="light" id="adminToggle">Super Admin</button></div>
  <section id="admin" hidden>
@@ -82,7 +85,8 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
 </div>
 <div id="app" hidden>
  <p class="card" id="subInfo"></p>
- <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button><button data-tab="billing" class="take-tab">Billing</button><button data-tab="staff" class="staff-tab">Staff</button></nav>
+ <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button><button data-tab="kitchen">Kitchen</button><button data-tab="billing" class="take-tab">Billing</button><button data-tab="staff" class="staff-tab">Staff</button><button data-tab="reports" class="staff-tab2">Reports</button></nav>
+ <p><button class="light" type="button" id="soundBtn">🔔 Turn order sound on</button> <span class="muted" id="soundHint"></span></p>
  <section id="tables">
   <div class="card center" id="pinBox" hidden><div id="pinText"></div><h1 id="pinValue"></h1><button class="light" type="button" id="pinClose">Hide PIN</button></div>
   <form class="card form manage" id="tableForm"><input id="tableName" placeholder="Table name, e.g. Table 1" maxlength="40" required><button>Add table</button></form>
@@ -91,7 +95,13 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
  <section id="menu" hidden>
   <form class="card form manage" id="catForm"><input id="catName" placeholder="New category, e.g. Beverages" maxlength="40" required><button>Add category</button></form>
   <form class="card form manage" id="itemForm"><input id="itemName" placeholder="Item name" maxlength="60" required><select id="itemCat" aria-label="Category"></select><input id="itemPrice" type="number" min="1" step="0.01" placeholder="Price ₹" required><button>Add item</button></form>
+  <form class="card" id="editForm" hidden><h3>Edit item</h3>
+   <label>Name<input id="editName" maxlength="60" required></label>
+   <label>Category<select id="editCat"></select></label>
+   <label>Price ₹<input id="editPrice" type="number" min="1" step="0.01" required></label>
+   <div class="acts"><button>Save item</button><button class="light" type="button" id="editDelete">Delete item</button><button class="light" type="button" id="editCancel">Cancel</button></div></form>
   <div class="card" id="menuList"></div>
+  <div class="manage"><h3>Categories</h3><div class="card" id="catList"></div></div>
  </section>
  <section id="orders" hidden>
   <form class="card take" id="orderForm">
@@ -117,6 +127,11 @@ nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{back
    <p class="muted">Check the GST rate and bill format with your CA.</p><button>Save settings</button></form>
  </section>
  <section id="staff" hidden><p class="muted">To add a manager, waiter or kitchen login, contact WebServe.</p><div class="card" id="staffList"></div></section>
+ <section id="reports" hidden>
+  <form class="card form" id="reportForm"><input type="date" id="repFrom" aria-label="From date" required><input type="date" id="repTo" aria-label="To date" required><button>Show report</button><button class="light" type="button" id="csvBtn" hidden>Download CSV</button></form>
+  <div id="reportOut"></div>
+  <h3>WebServe subscription payments</h3><div class="card" id="subHistory"></div>
+ </section>
  <section id="kitchen" hidden><p class="muted" id="updated">Updates every 5 seconds.</p><div class="card" id="kitchenList"></div></section>
 </div>
 </main>
@@ -1424,7 +1439,7 @@ async function token(){
 async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
 
 function closeReceipt(){if($('pinBox'))$('pinBox').hidden=true,$('pinValue').textContent='';$('receiptBox').hidden=true;$('receiptBody').replaceChildren();}
-function signOut(){closeReceipt();settings=null;billDrafts={};['openBills','billList','todayTotal','staffList'].forEach(i=>$(i).replaceChildren());$('settingsForm').reset();setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;showPage('landing');}
+function signOut(){closeReceipt();closeEdit();clearReport();knownOrders=null;setSound(false);$('catList').replaceChildren();settings=null;billDrafts={};['openBills','billList','todayTotal','staffList'].forEach(i=>$(i).replaceChildren());$('settingsForm').reset();setSession(null);memberships=[];current=null;categories=[];menuItems=[];draftId=null;['tableList','menuList','orderList','kitchenList','adminList','adminSummary','picker','orderTable','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','orderForm','newRestForm','pwForm','login'].forEach(i=>$(i).reset());$('pwForm').hidden=true;$('app').hidden=true;$('adminPanel').hidden=true;$('admin').hidden=true;$('who').hidden=true;showPage('landing');}
 function showPage(name){$('landing').hidden=name!=='landing';$('login').hidden=name!=='login';}
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -1441,21 +1456,25 @@ async function checkSubscription(){
  me.active=sub.active;
  const late=sub.active&&new Date(sub.end)<new Date();
  $('subInfo').textContent=!sub.active?'Subscription is not active. New orders and menu or table changes are off. Contact WebServe to renew.':late?`Subscription ended on ${day(sub.end)}. Renew within 3 days of that date.`:`${sub.status==='trialing'?'Free trial':'Subscription'} valid till ${day(sub.end)}.`;
+ const left=Math.ceil((new Date(sub.end)-Date.now())/864e5);
+ if(sub.active&&!late&&left<=3)$('subInfo').textContent=`Reminder: your ${sub.status==='trialing'?'free trial':'subscription'} ends on ${day(sub.end)}. Contact WebServe to renew.`;
  document.querySelectorAll('.manage').forEach(e=>e.hidden=!canManage());
  document.querySelectorAll('.take').forEach(e=>e.hidden=!canTake());
+ if(!canManage())closeEdit();
 }
 async function loadAdmin(){
  const owner=session?.userId,list=await db('rpc/admin_list_restaurants',{method:'POST',body:{}});
  if(session?.userId!==owner)return;
- $('adminSummary').textContent=`${list.length} restaurants · ${list.filter(r=>r.active).length} with access on (includes trials)`;
+ $('adminSummary').textContent=`${list.length} restaurants · ${list.filter(r=>r.active).length} with access on (includes trials) · ${list.filter(r=>r.active&&r.end&&new Date(r.end)-Date.now()<=3*864e5).length} expiring within 3 days or in grace`;
  fill('adminList',list.map(r=>{
   const act=async(fn,body)=>{try{await db('rpc/'+fn,{method:'POST',body:{p_restaurant_id:r.id,...body}});}finally{await loadAdmin();if(current)await loadData();}show('Saved',true);};
   const suspended=r.status==='suspended';
-  return row(r.name,`${r.owners||'No owner'} · ${r.plan||'no plan'} · ${r.status||'no subscription'} · ends ${day(r.end)} · access ${r.active?'ON':'OFF'}`,[
+  return row(r.name,`${r.owners||'No owner'} · ${r.plan||'no plan'} · ${r.status||'no subscription'} · ends ${day(r.end)} · access ${r.active?'ON':'OFF'}${r.active&&r.end&&new Date(r.end)-Date.now()<=3*864e5?' · ⚠ RENEWAL DUE':''}`,[
+   ['History',async()=>{const h=await db('rpc/subscription_history',{method:'POST',body:{p_restaurant_id:r.id}});alert(h.length?h.slice(0,12).map(historyText).join('\n\n'):'No renewal payments yet.');}],
    ['Renew',async()=>{
     const m=prompt(`Renew ${r.name} for how many months? (1-12)`,'1');if(m===null)return;
     const months=Number(m);if(!Number.isInteger(months)||months<1||months>12)throw new Error('Enter 1 to 12 months.');
-    const note=prompt(`Check that you received ₹${499*months}. Enter the payment reference or a note:`);if(note===null)return;
+    const note=prompt(`Check that you received ₹${499*months}. Enter the payment reference (the restaurant owner can see it):`);if(note===null)return;
     await act('admin_renew',{p_months:months,p_expected_end:r.end,p_payment_note:note});}],
    [suspended?'Resume':'Suspend',async()=>{if(!confirm(`${suspended?'Resume':'Suspend'} ${r.name}?`))return;await act('admin_set_suspended',{p_suspended:!suspended});}],
    ['Add staff',async()=>{
@@ -1489,7 +1508,7 @@ async function loadData(){
  const [tables,cats,items]=await Promise.all([
   db(`restaurant_tables?${f}&select=id,table_name,is_enabled,qr_token&order=created_at`),
   db(`menu_categories?${f}&select=id,name&order=sort_order,name`),
-  db(`menu_items?${f}&select=id,name,price_paise,is_available,category_id&order=name`)]);
+  db(`menu_items?${f}&is_archived=eq.false&select=id,name,price_paise,is_available,category_id&order=name`)]);
  if(!current||current.restaurant_id!==rid)return;
  categories=cats;const m=canManage();
  const sessions=canTake()||isRole('owner','manager','waiter')?await db(`table_sessions?${f}&status=eq.active&select=id,table_id,expires_at,failed_attempts`):[];
@@ -1509,8 +1528,9 @@ async function loadData(){
  $('itemCat').replaceChildren(new Option('No category',''),...cats.map(c=>new Option(c.name,c.id)));
  if(cats.some(c=>c.id===picked))$('itemCat').value=picked;
  fill('menuList',items.map(i=>row(i.name,`${cats.find(c=>c.id===i.category_id)?.name||'No category'} · ${rupees(i.price_paise)} · ${i.is_available?'Available':'Unavailable'}`,m?[
-  ['Edit price',async()=>{const v=prompt('New price in ₹ for '+i.name,i.price_paise/100);if(v===null)return;const p=Math.round(Number(v)*100);if(!Number.isFinite(p)||p<100)throw new Error('Enter a price of ₹1 or more.');await change('menu_items',i.id,{price_paise:p});}],
+  ['Edit',async()=>openEdit(i)],
   [i.is_available?'Mark unavailable':'Mark available',()=>change('menu_items',i.id,{is_available:!i.is_available})]]:[])),'No menu items yet.');
+ fill('catList',cats.map(c=>row(c.name,`${items.filter(i=>i.category_id===c.id).length} items`,m?[['Rename',()=>renameCategory(c)],['Delete',()=>deleteCategory(c)]]:[])),'No categories yet.');
  menuItems=items;renderOrderForm(tables);
  await loadOrders();
 }
@@ -1539,6 +1559,7 @@ async function loadOrders(){
  const q=`orders?restaurant_id=eq.${rid}&select=id,status,total_paise,created_at,notes,bill_id,table_session_id,restaurant_tables(table_name),order_items(item_name,quantity)`;
  const [recent,active]=await Promise.all([db(q+'&order=created_at.desc&limit=50'),db(q+'&status=in.(pending,preparing,ready)&order=created_at.asc&limit=200')]);
  if(seq!==orderSeq||!current||current.restaurant_id!==rid)return;
+ checkNewOrders(active);
  fill('orderList',recent.map(orderRow),'No orders yet.');
  fill('kitchenList',active.map(orderRow),'No active orders.');
  $('updated').textContent='Updates every 5 seconds. Last update: '+new Date().toLocaleTimeString('en-IN');
@@ -1640,9 +1661,62 @@ async function loadStaff(){
  if(current?.restaurant_id!==rid)return;
  fill('staffList',list.map(m=>row(m.email,m.role,m.role!=='owner'&&current.role==='owner'?[['Remove',async()=>{if(!confirm(`Remove ${m.email}?`))return;await db('rpc/remove_staff',{method:'POST',body:{p_restaurant_id:rid,p_user_id:m.user_id}});await loadStaff();show('Staff removed',true);}]]:[])),'No staff yet.');
 }
+let soundOn=false,audio=null,knownOrders=null;
+function beep(){
+ if(!soundOn||!audio)return;audio.resume();
+ [0,.25,.5].forEach(d=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+d;o.frequency.value=880;g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.2);});
+}
+function setSound(on){soundOn=on;$('soundBtn').textContent=on?'🔕 Turn order sound off':'🔔 Turn order sound on';$('soundHint').textContent=on?'Keep this page open and the screen on. Check your volume.':'';}
+function checkNewOrders(active){
+ const ids=active.filter(o=>o.status==='pending').map(o=>o.id);
+ if(knownOrders&&soundOn&&ids.some(i=>!knownOrders.has(i))){beep();show('New order received',true);}
+ knownOrders=new Set([...(knownOrders||[]),...ids]);
+}
+let editing=null,report=null;
+function closeEdit(){editing=null;$('editForm').hidden=true;$('editForm').reset();}
+function openEdit(i){editing={id:i.id,rid:current.restaurant_id};$('editCat').replaceChildren(new Option('No category',''),...categories.map(c=>new Option(c.name,c.id)));$('editName').value=i.name;$('editCat').value=i.category_id||'';$('editPrice').value=i.price_paise/100;$('editForm').hidden=false;$('editForm').scrollIntoView();}
+async function renameCategory(c){
+ const v=prompt('New name for category '+c.name,c.name);if(v===null)return;const n=v.trim();
+ if(!n||n.length>40)throw new Error('Enter a name of up to 40 characters.');
+ if(categories.some(x=>x.id!==c.id&&x.name.toLowerCase()===n.toLowerCase()))throw new Error('This category already exists.');
+ await change('menu_categories',c.id,{name:n});
+}
+async function deleteCategory(c){
+ if(!confirm(`Delete category ${c.name}? Its items will stay, without a category.`))return;
+ const rid=current.restaurant_id;
+ await db(`menu_items?category_id=eq.${c.id}&restaurant_id=eq.${rid}`,{method:'PATCH',body:{category_id:null},prefer:'return=minimal'});
+ const out=await db(`menu_categories?id=eq.${c.id}&restaurant_id=eq.${rid}`,{method:'DELETE',prefer:'return=representation'});
+ closeEdit();await loadData();if(!out.length)throw new Error('Category was not deleted.');show('Category deleted',true);
+}
+const localDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function clearReport(){report=null;$('reportOut').replaceChildren();$('subHistory').replaceChildren();$('csvBtn').hidden=true;$('reportForm').reset();}
+const historyText=h=>`${new Date(h.date).toLocaleDateString('en-IN')} · ₹${h.amount} · ${h.months} month(s) · valid till ${day(h.end)} · Ref: ${h.note}`;
+async function loadReport(){
+ if(!isRole('owner','manager'))return;
+ const rid=current.restaurant_id;
+ if(!$('repFrom').value)$('repFrom').value=$('repTo').value=localDate(new Date());
+ const from=$('repFrom').value,to=$('repTo').value;
+ report=null;$('csvBtn').hidden=true;$('reportOut').replaceChildren();
+ const [d,history]=await Promise.all([db('rpc/sales_report',{method:'POST',body:{p_restaurant_id:rid,p_from:from,p_to:to}}),db('rpc/subscription_history',{method:'POST',body:{p_restaurant_id:rid}})]);
+ if(current?.restaurant_id!==rid)return;
+ report={...d,from,to};
+ const box=(title,rows,empty)=>{const c=el('div',null,'card');c.append(el('h3',title),...(rows.length?rows:[el('div',empty,'muted')]));return c;};
+ $('reportOut').replaceChildren(
+  box(`Summary: ${from} to ${to}`,[row(rupees(d.total)+' sales',`${d.count} bills · Discount ${rupees(d.discount)} · GST ${rupees(d.tax)}`),row('Payment methods',Object.entries(methods).map(([k,t])=>`${t} ${rupees(d.methods[k]||0)}`).join(' · '))]),
+  box('Day by day',d.days.map(x=>row(x.day,`${x.count} bills · ${rupees(x.total)}`)),'No sales in these dates.'),
+  box('Top items (amounts before discount)',d.items.map(x=>row(x.name,`${x.qty} sold · ${rupees(x.total)}`)),'No items sold.'));
+ $('csvBtn').hidden=!d.bills.length;
+ fill('subHistory',history.map(h=>el('div',historyText(h),'item')),'No renewal payments yet.');
+}
+function csvText(){
+ // Formula wale text ko Excel me chalne se rokna
+ const cell=v=>{let t=String(v);if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';};
+ const head=['Bill no','Date','Table','Method','Subtotal','Discount','GST','Total','Status'];
+ return [head,...report.bills.map(b=>[b.no,b.date,b.table,b.method,...[b.subtotal,b.discount,b.tax,b.total].map(x=>(x/100).toFixed(2)),b.void?'VOID':'Paid'])].map(r=>r.map(cell).join(',')).join('\r\n');
+}
 let polling=false;
 setInterval(async()=>{
- if(polling||!current||document.hidden||($('orders').hidden&&$('kitchen').hidden))return;
+ if(polling||!current||document.hidden||(!soundOn&&$('orders').hidden&&$('kitchen').hidden))return;
  polling=true;
  try{await loadOrders();}catch(e){$('updated').textContent='Not updating: '+e.message;if(!$('orders').hidden)show('Orders are not updating: '+e.message);}
  finally{polling=false;}
@@ -1651,7 +1725,8 @@ async function selectRestaurant(i){
  draftId=null;menuItems=[];$('picker').replaceChildren();$('orderForm').reset();
  current=memberships[i];
  $('whoText').textContent=`${current.restaurants?.name||'Restaurant'} · ${current.role}`;
- billDrafts={};settings=null;closeReceipt();
+ billDrafts={};settings=null;closeReceipt();closeEdit();clearReport();knownOrders=null;$('catList').replaceChildren();
+ document.querySelector('.staff-tab2').hidden=!isRole('owner','manager');
  ['openBills','billList','todayTotal','staffList'].forEach(i=>$(i).replaceChildren());$('settingsForm').reset();
  document.querySelector('.take-tab').hidden=!isRole('owner','manager','waiter');document.querySelector('.staff-tab').hidden=!isRole('owner','manager');$('settingsForm').hidden=!isRole('owner');
  document.querySelector('[data-tab=tables]').click();
@@ -1723,7 +1798,42 @@ $('billRefresh').onclick=()=>run(loadBilling,$('billRefresh'));
 $('closeBill').onclick=closeReceipt;
 $('printBill').onclick=()=>{document.body.classList.add('printing');window.print();};
 window.addEventListener('afterprint',()=>document.body.classList.remove('printing'));
-$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen','billing','staff'].forEach(s=>$(s).hidden=s!==t);if(t==='billing')run(loadBilling);else if(t==='staff')run(loadStaff);else if(t!=='tables')run(loadData);};
+onSubmit('editForm',async()=>{
+ if(!editing||editing.rid!==current.restaurant_id)return closeEdit();
+ const name=$('editName').value.trim(),price=Math.round(Number($('editPrice').value)*100);
+ if(!name||!(price>=100))throw new Error('Enter a name and a price of ₹1 or more.');
+ await change('menu_items',editing.id,{name,price_paise:price,category_id:$('editCat').value||null});closeEdit();
+});
+$('editCancel').onclick=closeEdit;
+$('editDelete').onclick=()=>run(async()=>{
+ if(!editing||!confirm(`Delete ${$('editName').value} from the menu? Old orders and bills are kept.`))return;
+ await change('menu_items',editing.id,{is_archived:true,is_available:false});closeEdit();show('Item deleted',true);
+},$('editDelete'));
+$('soundBtn').onclick=()=>run(async()=>{
+ if(soundOn)return setSound(false);
+ const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)throw new Error('This browser cannot play the sound.');
+ audio=audio||new Ctx();await audio.resume();knownOrders=null;await loadOrders();setSound(true);beep();
+},$('soundBtn'));
+onSubmit('reportForm',loadReport);
+$('csvBtn').onclick=()=>{if(!report)return;const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csvText()],{type:'text/csv;charset=utf-8'}));a.download=`bills-${report.from}-to-${report.to}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+$('repFrom').onchange=$('repTo').onchange=()=>{report=null;$('csvBtn').hidden=true;$('reportOut').replaceChildren();};
+$('forgotBtn').onclick=()=>run(async()=>{
+ const email=$('email').value.trim();if(!email.includes('@'))throw new Error('Enter your email first, then press Forgot password.');
+ if(!location.protocol.startsWith('http'))throw new Error('Use the live website to reset your password.');
+ await request('/auth/v1/recover?redirect_to='+encodeURIComponent(location.origin+location.pathname),{method:'POST',body:{email}});
+ show('If this email has an account, a reset link will arrive. Check spam too.',true);
+},$('forgotBtn'));
+let recoveryToken=null;
+onSubmit('resetForm',async()=>{
+ const next=$('resetNew').value;
+ if(next.length<8)throw new Error('New password must be at least 8 characters.');
+ if(next!==$('resetAgain').value)throw new Error('The new passwords do not match.');
+ await request('/auth/v1/user',{method:'PUT',token:recoveryToken,body:{password:next}});
+ let others=true;try{await request('/auth/v1/logout?scope=global',{method:'POST',token:recoveryToken});}catch(e){others=false;}
+ recoveryToken=null;setSession(null);$('resetForm').reset();$('resetForm').hidden=true;showPage('login');
+ show(others?'Password changed. Log in with your new password.':'Password changed, but other devices could not be signed out. Log in with your new password.',true);
+});
+$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');closeEdit();document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders','kitchen','billing','staff','reports'].forEach(s=>$(s).hidden=s!==t);if(t==='reports')run(loadReport);else if(t==='billing')run(loadBilling);else if(t==='staff')run(loadStaff);else if(t!=='tables')run(loadData);};
 $('refresh').onclick=()=>run(loadData,$('refresh'));
 $('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
 $('logout').onclick=()=>{const t=session?.access;signOut();show('');if(t)request('/auth/v1/logout?scope=local',{method:'POST',token:t}).catch(()=>{});};
@@ -1771,6 +1881,12 @@ if(qrToken!==null){
  showPage();$('customer').hidden=false;
  run(async()=>{try{await cLoad();}catch(e){$('cTitle').textContent='Menu could not load';$('cSub').textContent='Check your internet and reload the page.';throw e;}});
  setInterval(()=>{if(!document.hidden)cRefresh();},10000);
+}
+else if(/(^#|&)(type=recovery|error_description=)/.test(location.hash)){
+ const h=new URLSearchParams(location.hash.slice(1));
+ history.replaceState(null,'',location.pathname); // token address bar se hatao
+ if(h.get('type')==='recovery'&&h.get('access_token')){recoveryToken=h.get('access_token');setSession(null);showPage();$('resetForm').hidden=false;}
+ else{showPage('login');show('This reset link is invalid or has expired. Ask for a new one.');}
 }
 else if(session){showPage();run(async()=>{try{await start();}catch(e){if($('who').hidden)showPage('login');throw e;}});}
 </script>
