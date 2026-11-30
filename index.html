@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebServe — Restaurant OS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#1c2939;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+[hidden]{display:none!important}
+header{background:#142238;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.brand{font-size:21px;font-weight:800}.brand span{color:#21c79a}
+main{max-width:900px;margin:auto;padding:18px 15px}
+.card{background:#fff;border:1px solid #e7edf3;border-radius:14px;padding:16px;margin-bottom:14px}
+#login{max-width:400px;margin:40px auto}
+input,select,button{font:inherit;border-radius:9px;padding:10px 12px;border:1px solid #dce4ed;background:#fff;min-width:0}
+button{cursor:pointer;background:#21c79a;color:#083c31;border:0;font-weight:700}button.light{background:#edf2f7;color:#334155}button:disabled{opacity:.5}
+label{display:grid;gap:5px;margin-bottom:12px;font-size:13px;font-weight:700}
+nav,.form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav button{background:#e3eaf2;color:#334155}nav button.active{background:#142238;color:#fff}
+.form input,.form select{flex:1 1 140px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.item:last-child{border:0}
+.muted{color:#718096;font-size:13px}.acts{display:flex;gap:7px;flex-wrap:wrap}
+#msg{position:sticky;top:8px;z-index:2;padding:11px 14px;border-radius:10px;background:#fff0f1;color:#a82635;margin-bottom:12px}#msg.ok{background:#e7f9f2;color:#12684d}
+</style>
+</head>
+<body>
+<header><div class="brand">Web<span>Serve</span></div><div id="who" hidden><span id="whoText"></span> <select id="switch" aria-label="Restaurant" hidden></select> <button class="light" id="logout">Logout</button></div></header>
+<main>
+<div id="msg" role="status" hidden></div>
+<form class="card" id="login">
+ <h2>Staff login</h2>
+ <label>Email<input id="email" type="email" autocomplete="username" required></label>
+ <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+ <button id="loginBtn">Login</button>
+</form>
+<div id="app" hidden>
+ <nav id="tabs"><button data-tab="tables" class="active">Tables</button><button data-tab="menu">Menu</button><button data-tab="orders">Orders</button></nav>
+ <section id="tables">
+  <form class="card form manage" id="tableForm"><input id="tableName" placeholder="Table name, e.g. Table 1" maxlength="40" required><button>Add table</button></form>
+  <div class="card" id="tableList"></div>
+ </section>
+ <section id="menu" hidden>
+  <form class="card form manage" id="catForm"><input id="catName" placeholder="New category, e.g. Beverages" maxlength="40" required><button>Add category</button></form>
+  <form class="card form manage" id="itemForm"><input id="itemName" placeholder="Item name" maxlength="60" required><select id="itemCat" aria-label="Category"></select><input id="itemPrice" type="number" min="1" step="0.01" placeholder="Price ₹" required><button>Add item</button></form>
+  <div class="card" id="menuList"></div>
+ </section>
+ <section id="orders" hidden><p class="muted">Orders are view-only for now. Taking orders comes in the next step.</p><button class="light" id="refresh">Refresh</button><div class="card" id="orderList"></div></section>
+</div>
+</main>
+<script>
+// Publishable key browser me rakhne ke liye hoti hai. Secret / service_role key yahan kabhi na daalein.
+const URL_BASE='https://cipsqpcabvazsopyfalu.supabase.co';
+const KEY='sb_publishable_6ATijZMFrEBIdvqilkJp1w_CRBlqkhV';
+const $=id=>document.getElementById(id);
+const SKEY='ws_session';
+let session=null,memberships=[],current=null,categories=[];
+try{session=JSON.parse(sessionStorage.getItem(SKEY));}catch(e){}
+
+function show(text,ok){$('msg').textContent=text||'';$('msg').className=ok?'ok':'';$('msg').hidden=!text;}
+function setSession(s){session=s;try{s?sessionStorage.setItem(SKEY,JSON.stringify(s)):sessionStorage.removeItem(SKEY);}catch(e){}}
+
+async function request(path,{method='GET',body,token,prefer}={}){
+ const headers={apikey:KEY};
+ if(token)headers.Authorization='Bearer '+token;
+ if(body)headers['Content-Type']='application/json';
+ if(prefer)headers.Prefer=prefer;
+ let res;
+ try{res=await fetch(URL_BASE+path,{method,headers,body:body&&JSON.stringify(body)});}
+ catch(e){throw new Error('Cannot reach the server. Check your internet connection.');}
+ const text=await res.text();let data=null;
+ try{data=text?JSON.parse(text):null;}catch(e){}
+ if(!res.ok){const err=new Error(data?.msg||data?.message||data?.error_description||'Request failed ('+res.status+')');err.status=res.status;err.code=data?.code;throw err;}
+ return data;
+}
+const makeSession=d=>({access:d.access_token,refresh:d.refresh_token,expires:Date.now()+d.expires_in*1000,userId:d.user.id,email:d.user.email});
+let refreshing=null;
+async function token(){
+ if(!session)throw new Error('Please log in again.');
+ if(Date.now()>session.expires-60000){
+  refreshing=refreshing||request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh}})
+   .then(d=>setSession(makeSession(d)))
+   .catch(e=>{if(e.status===400||e.status===401){signOut();throw new Error('Session expired. Please log in again.');}throw e;})
+   .finally(()=>refreshing=null);
+  await refreshing;
+ }
+ return session.access;
+}
+async function db(path,opts={}){return request('/rest/v1/'+path,{...opts,token:await token()});}
+
+function signOut(){setSession(null);memberships=[];current=null;categories=[];['tableList','menuList','orderList','itemCat','switch'].forEach(i=>$(i).replaceChildren());['tableForm','catForm','itemForm','login'].forEach(i=>$(i).reset());$('app').hidden=true;$('who').hidden=true;$('login').hidden=false;}
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+function row(title,sub,actions=[]){const r=el('div',null,'item'),l=el('div'),a=el('div',null,'acts');l.append(el('strong',title),el('div',sub,'muted'));
+ actions.forEach(([label,fn])=>{const b=el('button',label,'light');b.onclick=()=>run(fn,b);a.append(b);});r.append(l,a);return r;}
+function fill(id,rows,empty){$(id).replaceChildren(...(rows.length?rows:[el('div',empty,'muted')]));}
+const rupees=p=>'₹'+(p/100).toLocaleString('en-IN',{maximumFractionDigits:2});
+const canManage=()=>['owner','manager'].includes(current.role);
+
+async function run(fn,button){
+ show('');if(button)button.disabled=true;
+ try{await fn();}catch(e){show(e.code==='23505'?'This name already exists.':e.message);}
+ finally{if(button)button.disabled=false;}
+}
+async function change(table,id,patch){
+ const out=await db(`${table}?id=eq.${id}&restaurant_id=eq.${current.restaurant_id}`,{method:'PATCH',body:patch,prefer:'return=representation'});
+ if(!out.length)throw new Error('Nothing changed. You may not have permission.');
+ await loadData();show('Saved',true);
+}
+async function add(table,data){await db(table,{method:'POST',body:{restaurant_id:current.restaurant_id,...data},prefer:'return=minimal'});}
+
+async function loadData(){
+ const rid=current.restaurant_id,f='restaurant_id=eq.'+rid;
+ const [tables,cats,items,orders]=await Promise.all([
+  db(`restaurant_tables?${f}&select=id,table_name,is_enabled&order=created_at`),
+  db(`menu_categories?${f}&select=id,name&order=sort_order,name`),
+  db(`menu_items?${f}&select=id,name,price_paise,is_available,category_id&order=name`),
+  db(`orders?${f}&select=id,status,total_paise,created_at,table_id&order=created_at.desc&limit=50`)]);
+ if(!current||current.restaurant_id!==rid)return;
+ categories=cats;const m=canManage();
+ fill('tableList',tables.map(t=>row(t.table_name,t.is_enabled?'Enabled':'Disabled',m?[[t.is_enabled?'Disable':'Enable',()=>change('restaurant_tables',t.id,{is_enabled:!t.is_enabled})]]:[])),'No tables yet.');
+ const picked=$('itemCat').value;
+ $('itemCat').replaceChildren(new Option('No category',''),...cats.map(c=>new Option(c.name,c.id)));
+ if(cats.some(c=>c.id===picked))$('itemCat').value=picked;
+ fill('menuList',items.map(i=>row(i.name,`${cats.find(c=>c.id===i.category_id)?.name||'No category'} · ${rupees(i.price_paise)} · ${i.is_available?'Available':'Unavailable'}`,m?[
+  ['Edit price',async()=>{const v=prompt('New price in ₹ for '+i.name,i.price_paise/100);if(v===null)return;const p=Math.round(Number(v)*100);if(!Number.isFinite(p)||p<100)throw new Error('Enter a price of ₹1 or more.');await change('menu_items',i.id,{price_paise:p});}],
+  [i.is_available?'Mark unavailable':'Mark available',()=>change('menu_items',i.id,{is_available:!i.is_available})]]:[])),'No menu items yet.');
+ fill('orderList',orders.map(o=>row(tables.find(t=>t.id===o.table_id)?.table_name||'No table',`${o.status} · ${rupees(o.total_paise)} · ${new Date(o.created_at).toLocaleString('en-IN')}`)),'No orders yet.');
+}
+async function selectRestaurant(i){
+ current=memberships[i];
+ $('whoText').textContent=`${current.restaurants?.name||'Restaurant'} · ${current.role}`;
+ document.querySelectorAll('.manage').forEach(e=>e.hidden=!canManage());
+ ['tableList','menuList','orderList'].forEach(id=>fill(id,[],'Loading…'));
+ await loadData();
+}
+async function start(){
+ const list=await db(`restaurant_members?user_id=eq.${session.userId}&select=restaurant_id,role,restaurants(name)`);
+ $('login').hidden=true;$('who').hidden=false;
+ if(!list.length){$('whoText').textContent=session.email;throw new Error('This account is not linked to a restaurant. Run the owner setup SQL, then log in again.');}
+ memberships=list;
+ $('switch').replaceChildren(...list.map((m,i)=>new Option(m.restaurants?.name||'Restaurant',i)));$('switch').hidden=list.length<2;
+ $('app').hidden=false;await selectRestaurant(0);
+}
+
+function onSubmit(id,fn){$(id).addEventListener('submit',e=>{e.preventDefault();run(fn,e.target.querySelector('button'));});}
+onSubmit('login',async()=>{
+ const d=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:$('email').value.trim(),password:$('password').value}});
+ setSession(makeSession(d));$('password').value='';await start();
+});
+onSubmit('tableForm',async()=>{const n=$('tableName').value.trim();if(!n)throw new Error('Enter a table name.');await add('restaurant_tables',{table_name:n});$('tableForm').reset();await loadData();show('Table added',true);});
+onSubmit('catForm',async()=>{const n=$('catName').value.trim();if(!n)throw new Error('Enter a category name.');if(categories.some(c=>c.name.toLowerCase()===n.toLowerCase()))throw new Error('This category already exists.');await add('menu_categories',{name:n});$('catForm').reset();await loadData();show('Category added',true);});
+onSubmit('itemForm',async()=>{const n=$('itemName').value.trim(),p=Math.round(Number($('itemPrice').value)*100);if(!n||!(p>=100))throw new Error('Enter a name and a price of ₹1 or more.');await add('menu_items',{name:n,price_paise:p,category_id:$('itemCat').value||null});$('itemForm').reset();await loadData();show('Item added',true);});
+$('tabs').onclick=e=>{const t=e.target.dataset.tab;if(!t)return;show('');document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b===e.target));['tables','menu','orders'].forEach(s=>$(s).hidden=s!==t);};
+$('refresh').onclick=()=>run(loadData,$('refresh'));
+$('switch').onchange=e=>run(()=>selectRestaurant(+e.target.value));
+$('logout').onclick=()=>{const t=session?.access;signOut();show('');if(t)request('/auth/v1/logout?scope=local',{method:'POST',token:t}).catch(()=>{});};
+if(session)run(start);
+</script>
+</body>
+</html>
